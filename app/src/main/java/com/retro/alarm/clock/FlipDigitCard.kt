@@ -39,7 +39,8 @@ fun FlipDigitCard(
     width: Dp = 110.dp,
     height: Dp = 140.dp,
     cardColor: Color = Color(0xFF1E1E1E),
-    textColor: Color = Color(0xFFF2ECE1)
+    textColor: Color = Color(0xFFF2ECE1),
+    onFlip: () -> Unit = {}
 ) {
     var currentValue by remember { mutableStateOf(value) }
     var previousValue by remember { mutableStateOf(value) }
@@ -49,6 +50,7 @@ fun FlipDigitCard(
         if (value != currentValue) {
             previousValue = currentValue
             currentValue = value
+            onFlip() // Plays mechanical click on digit change
             flipAngle.snapTo(0f)
             flipAngle.animateTo(
                 targetValue = -180f,
