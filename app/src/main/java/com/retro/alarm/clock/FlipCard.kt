@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -38,13 +39,14 @@ fun FlipDigitCard(
     value: String,
     width: Dp = 110.dp,
     height: Dp = 140.dp,
+    fontSize: TextUnit = (height.value * 0.6f).sp,
     cardColor: Color = Color(0xFF1E1E1E),
     textColor: Color = Color(0xFFF2ECE1),
     onFlip: () -> Unit = {}
 ) {
     var currentValue by remember { mutableStateOf(value) }
     var previousValue by remember { mutableStateOf(value) }
-    var flipAngle = remember { Animatable(0f) }
+    val flipAngle = remember { Animatable(0f) }
 
     LaunchedEffect(value) {
         if (value != currentValue) {
@@ -78,6 +80,7 @@ fun FlipDigitCard(
                 text = staticTopValue,
                 isTop = true,
                 fullHeight = height,
+                fontSize = fontSize,
                 cardColor = cardColor,
                 textColor = textColor,
                 modifier = Modifier
@@ -88,6 +91,7 @@ fun FlipDigitCard(
                 text = staticBottomValue,
                 isTop = false,
                 fullHeight = height,
+                fontSize = fontSize,
                 cardColor = cardColor.copy(alpha = 0.88f),
                 textColor = textColor,
                 modifier = Modifier
@@ -116,6 +120,7 @@ fun FlipDigitCard(
                 text = if(!isSecondHalf) previousValue else currentValue,
                 isTop = !isSecondHalf,
                 fullHeight = height,
+                fontSize = fontSize,
                 cardColor = cardColor,
                 textColor = textColor,
                 modifier = Modifier.fillMaxSize()
@@ -139,6 +144,7 @@ private fun HalfCard(
     text: String,
     isTop: Boolean,
     fullHeight: Dp,
+    fontSize: TextUnit,
     cardColor: Color,
     textColor: Color,
     modifier: Modifier = Modifier
@@ -158,7 +164,7 @@ private fun HalfCard(
             Text(
                 text = text,
                 color = textColor,
-                fontSize = 84.sp,
+                fontSize = fontSize,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1
