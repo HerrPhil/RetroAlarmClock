@@ -1,20 +1,22 @@
 package com.retro.alarm.clock
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -23,26 +25,40 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,18 +70,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import kotlinx.coroutines.delay
-import java.security.Permission
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.core.net.toUri
 
 class MainActivity : ComponentActivity() {
 
@@ -77,12 +97,6 @@ class MainActivity : ComponentActivity() {
     ) { _ ->
         checkFullScreenIntentPermission()
     }
-
-
-
-
-
-
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,20 +161,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RetroFlipClockAlarmApp() {
     val context = LocalContext.current
-    val initialState = remember { AlarmPreferences.load(context)  }
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val initialState = remember { AlarmPreferences.load(context) }
     val isAlarmRinging by AlarmRingingService.isRinging.collectAsState()
+    val alarmEnabled by AlarmPreferences.isEnabledFlow.collectAsState()
+    val soundPlayer = rememberFlipSoundPlayer()
 
     var timeText by remember { mutableStateOf(currentFormattedTime()) }
     var alarmHour by remember { mutableIntStateOf(initialState.hour) }
-//    var alarmHour by remember { mutableIntStateOf(7) }
     var alarmMinute by remember { mutableIntStateOf(initialState.minute) }
-//    var alarmMinute by remember { mutableIntStateOf(0) }
-    // Now, whether the alarm fires (setEnabled(false)), gets snoozed, (setEnabled(true)),
-    // or gets toggled by the user, the UI switch always reflects the exact truth.
-    val alarmEnabled by AlarmPreferences.isEnabledFlow.collectAsState() // Observe!
-//    var alarmEnabled by remember { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
-    val soundPlayer = rememberFlipSoundPlayer()
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -177,149 +188,406 @@ fun RetroFlipClockAlarmApp() {
         modifier = Modifier.fillMaxSize(),
         color = Color(0xFF121212)
     ) {
-        Column(
+
+        // Some things that BoxWithConstraints does for us:
+        // * No manual orientation listeners: BoxWithConstraints automatically recomposes
+        //   with new maxWidth and maxHeight on rotation, split-screen, or foldable devices
+        // * Single source of truth: Both portrait and landscape share the exact same
+        //   FlipClockRow, DismissAlarmButton, and AlarmPreferences state - rotating the phone
+        //   smoothly scales the cards up and keeps the screen awake without interrupting
+        //   a flip animation.
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding() // Prevents camera cutout and navigation bar overlap
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(24.dp)
         ) {
-            Text(
-                text = "RETRO FLIP ALARM",
-                color = Color(0xFFB8B0A2),
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 3.sp,
-                fontSize = 14.sp
-            )
+//            val isLandscape = maxWidth > maxHeight
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                FlipDigitCard(value = hours, onFlip = { soundPlayer.play() })
-                Text(
-                    text = ":",
-                    color = Color(0xFFF2ECE1),
-                    fontSize = 64.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.background(Color.Transparent)
-                )
-                FlipDigitCard(value = minutes, onFlip = { soundPlayer.play() })
-            }
-
-            // Now consume the isAlarmRinging mutable state flow and incorporate animated
-            // visibility to show the button.
-            AnimatedVisibility(
-                visible = isAlarmRinging,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-
-                // Manual Stop Alarm
-                Button(
-                    onClick = {
-                        val intent = Intent(context, AlarmRingingService::class.java).apply {
-                            action = AlarmRingingService.ACTION_DISMISS
-                        }
-                        context.startService(intent)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD9534F)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "DISMISS ACTIVE ALARM",
-                        color = Color.White,
-                        fontFamily = FontFamily.Monospace
-                    )
+            // Keep screen awake automatically while in landscape desk-clock mode
+            DisposableEffect(isLandscape) {
+                val window = (context as? Activity)?.window
+                if (isLandscape) {
+                    window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
-
+                onDispose {
+                    window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            if (isLandscape) {
+
+                // --- LANDSCAPE DESK-CLOCK LAYOUT ---
+
+                val cardHeight = (maxHeight * 0.62f).coerceIn(130.dp, 240.dp)
+                val cardWidth = cardHeight * 0.82f
+
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
 
-                    Column {
+                    // Compact Top Bar: Title + Compact Alarm Pill
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Text(
-                            text = "ALARM",
-                            color = Color(0xFF9E9689),
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace
+                            text = "RETRO FLIP ALBUM",
+                            color = Color(0xFFB8B0A2),
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 3.sp,
+                            fontSize = 13.sp
                         )
-                        TextButton(
-                            onClick = { showTimePicker = true }
-                        ) {
-                            Text(
-                                text = String.format(
-                                    Locale.US,
-                                    "%02d:%02d",
-                                    alarmHour,
-                                    alarmMinute
-                                ),
-                                color = Color(0xFFF2ECE1),
-                                fontSize = 28.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
+
+                        CompactAlarmPill(
+                            alarmHour = alarmHour,
+                            alarmMinute = alarmMinute,
+                            alarmEnabled = alarmEnabled,
+                            onTimeClick = { showTimePicker = true },
+                            onToggle = { enabled ->
+                                AlarmPreferences.save(context, alarmHour, alarmMinute, enabled)
+                                if (enabled) {
+                                    AlarmScheduler.scheduleAlarm(context, alarmHour, alarmMinute)
+                                } else {
+                                    AlarmScheduler.cancelAlarm(context)
+                                }
+                            }
+                        )
                     }
 
-                    Switch(
-                        checked = alarmEnabled,
-                        onCheckedChange = { enabled ->
-                            // Persist the client's settings
-                            AlarmPreferences.save(context, alarmHour, alarmMinute, enabled)
-                            if (enabled) {
-                                AlarmScheduler.scheduleAlarm(context, alarmHour, alarmMinute)
-                            } else {
-                                AlarmScheduler.cancelAlarm(context)
-                            }
-                        }
+                    // Oversized Center Flip Clock
+                    FlipClockRow(
+                        hours = hours,
+                        minutes = minutes,
+                        cardWidth = cardWidth,
+                        cardHeight = cardHeight,
+                        onFlip = { soundPlayer.play() }
                     )
+
+                    // Bottom Dismiss Button (only visible when ringing) or Spacer
+                    if (isAlarmRinging) {
+                        DismissAlarmButton(onClick = {
+                            context.startService(
+                                Intent(context, AlarmRingingService::class.java).apply {
+                                    action = AlarmRingingService.ACTION_DISMISS
+                                }
+                            )
+                        })
+                    } else {
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
                 }
-            }
-        }
-    }
+            } else {
+                // --- PORTRAIT DESK-CLOCK LAYOUT ---
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "RETRO FLIP ALARM",
+                        color = Color(0xFFB8B0A2),
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 3.sp,
+                        fontSize = 14.sp
+                    )
+
+                    FlipClockRow(
+                        hours = hours,
+                        minutes = minutes,
+                        cardWidth = 115.dp,
+                        cardHeight = 150.dp,
+                        onFlip = { soundPlayer.play() }
+                    )
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AnimatedVisibility(
+                            visible = isAlarmRinging,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            DismissAlarmButton(onClick = {
+                                context.startService(
+                                    Intent(context, AlarmRingingService::class.java).apply {
+                                        action = AlarmRingingService.ACTION_DISMISS
+                                    }
+                                )
+                            })
+                        }
+
+                        // Full Portrait Alarm Card
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+
+                                Column {
+                                    Text(
+                                        text = "ALARM",
+                                        color = Color(0xFF9E9689),
+                                        fontSize = 12.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    TextButton(
+                                        onClick = { showTimePicker = true }
+                                    ) {
+                                        Text(
+                                            text = String.format(
+                                                Locale.US,
+                                                "%02d:%02d",
+                                                alarmHour,
+                                                alarmMinute
+                                            ),
+                                            color = Color(0xFFF2ECE1),
+                                            fontSize = 28.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                } // time picker column
+
+                                Switch(
+                                    checked = alarmEnabled,
+                                    onCheckedChange = { enabled ->
+                                        // Persist the client's settings
+                                        AlarmPreferences.save(
+                                            context,
+                                            alarmHour,
+                                            alarmMinute,
+                                            enabled
+                                        )
+                                        if (enabled) {
+                                            AlarmScheduler.scheduleAlarm(
+                                                context,
+                                                alarmHour,
+                                                alarmMinute
+                                            )
+                                        } else {
+                                            AlarmScheduler.cancelAlarm(context)
+                                        }
+                                    }
+                                ) // alarm switch
+                            } // alarm row
+                        } // alarm card
+                    } // dismiss button and card column
+                } // portrait column
+            } // if/else landscape/portrait
+        } //BoxWithConstraints
+    } // Surface
 
     if (showTimePicker) {
+
         val pickerState = rememberTimePickerState(
             initialHour = alarmHour,
             initialMinute = alarmMinute,
             is24Hour = true
         )
-        AlertDialog(
+
+        // Automatically default to compact keyboard input in landscape, with a toggle to switch
+//        var useKeyboardInput by rememberSaveable<Boolean> { mutableStateOf(false)}
+        var useKeyboardInput by rememberSaveable { mutableStateOf(isLandscape) }
+
+
+        // Original
+//        AlertDialog(
+//            onDismissRequest = { showTimePicker = false },
+//            confirmButton = {
+//                TextButton(onClick = {
+//                    alarmHour = pickerState.hour
+//                    alarmMinute = pickerState.minute
+//                    showTimePicker = false
+//                    AlarmPreferences.save(context, alarmHour, alarmMinute, alarmEnabled)
+//                    if (alarmEnabled) {
+//                        AlarmScheduler.scheduleAlarm(context, alarmHour, alarmMinute)
+//                    }
+//                }) {
+//                    Text("Set")
+//                }
+//            },
+//            dismissButton = {
+//                TextButton(onClick = { showTimePicker = false }) {
+//                    Text("Cancel")
+//                }
+//            },
+//            text = { TimePicker(state = pickerState) },
+//            properties = DialogProperties(usePlatformDefaultWidth = false)
+//        )
+
+        // Refactoring for Landscape
+        BasicAlertDialog(
             onDismissRequest = { showTimePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    alarmHour = pickerState.hour
-                    alarmMinute = pickerState.minute
-                    showTimePicker = false
-                    AlarmPreferences.save(context, alarmHour, alarmMinute, alarmEnabled)
-                    if (alarmEnabled) {
-                        AlarmScheduler.scheduleAlarm(context, alarmHour, alarmMinute)
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+
+                    if (useKeyboardInput) {
+                        TimeInput(state = pickerState)
+                    } else {
+                        TimePicker(state = pickerState)
                     }
-                }) {
-                    Text("Set")
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // Toggle between circular dial and compact keyboard input
+                        IconButton(
+                            onClick = { useKeyboardInput = !useKeyboardInput }
+                        ) {
+                            Icon(
+                                imageVector = if (useKeyboardInput) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
+                                contentDescription = "Toggle input mode"
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = { showTimePicker = false }
+                            ) {
+                                Text("Cancel")
+                            }
+                            TextButton(
+                                onClick = {
+                                    alarmHour = pickerState.hour
+                                    alarmMinute = pickerState.minute
+                                    showTimePicker = false
+                                    AlarmPreferences.save(context, alarmHour, alarmMinute, alarmEnabled)
+                                    if (alarmEnabled) {
+                                        AlarmScheduler.scheduleAlarm(context, alarmHour, alarmMinute)
+                                    }
+                                }
+                            ){
+                                Text("Set")
+                            }
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) {
-                    Text("Cancel")
-                }
-            },
-            text = { TimePicker(state = pickerState) }
-        )
+            }
+        }
     }
 }
 
 private fun currentFormattedTime(): String {
     return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+}
+
+@Composable
+private fun FlipClockRow(
+    hours: String,
+    minutes: String,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    onFlip: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        FlipDigitCard(
+            value = hours,
+            width = cardWidth,
+            height = cardHeight,
+            onFlip = onFlip
+        )
+        Text(
+            text = ":",
+            color = Color(0xFFF2ECE1),
+            fontSize = (cardHeight.value * 0.45f).sp,
+            fontFamily = FontFamily.Monospace
+        )
+        FlipDigitCard(
+            value = minutes,
+            width = cardWidth,
+            height = cardHeight,
+            onFlip = onFlip
+        )
+    }
+}
+
+@Composable
+private fun CompactAlarmPill(
+    alarmHour: Int,
+    alarmMinute: Int,
+    alarmEnabled: Boolean,
+    onTimeClick: () -> Unit,
+    onToggle: (Boolean) -> Unit
+) {
+    Surface(
+        color = Color(0xFF1E1E1E),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "ALARM",
+                color = Color(0xFF9E9689),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            TextButton(
+                onClick = onTimeClick,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+            ) {
+                Text(
+                    text = String.format(Locale.US, "%02d:%02d", alarmHour, alarmMinute),
+                    color = Color(0xFFF2ECE1),
+                    fontSize = 20.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Switch(checked = alarmEnabled, onCheckedChange = onToggle)
+        }
+    }
+}
+
+@Composable
+private fun DismissAlarmButton(
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD9534F)),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+    ) {
+        Text(
+            text = "DISMISS ACTIVE ALARM",
+            color = Color.White,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp
+        )
+    }
 }
