@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.Ringtone
@@ -38,6 +37,7 @@ class AlarmRingingService : Service() {
         when(intent?.action) {
             ACTION_DISMISS -> {
                 AlarmPreferences.setEnabled(this, false)
+                AlarmPreferences.setSnoozeUntil(this, 0L)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -55,7 +55,6 @@ class AlarmRingingService : Service() {
         _isRinging.value = true
 
         return  START_STICKY
-//        return super.onStartCommand(intent, flags, startId)
     }
 
     private fun startAlarmAudioAndVibration() {
@@ -74,10 +73,10 @@ class AlarmRingingService : Service() {
         }
 
         vibrator = if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S){
-            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
         } else {
             @Suppress("DEPRECATION")
-            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            getSystemService(VIBRATOR_SERVICE) as Vibrator
         }
 
         val pattern = longArrayOf(0,600, 400)
