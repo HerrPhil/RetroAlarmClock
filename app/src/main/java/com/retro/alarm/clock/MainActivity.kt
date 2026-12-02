@@ -82,6 +82,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
+import androidx.compose.ui.platform.LocalLocale
 
 class MainActivity : ComponentActivity() {
 
@@ -162,6 +163,24 @@ fun RetroFlipClockAlarmApp() {
     val initialState = remember { AlarmPreferences.load(context) }
     val isAlarmRinging by AlarmRingingService.isRinging.collectAsState()
     val alarmEnabled by AlarmPreferences.isEnabledFlow.collectAsState()
+    val snoozeUntilMillis by AlarmPreferences.snoozeUntilFlow.collectAsState()
+    // Edge-case:
+    // The issue: RetroFlipClockAlarmApp recomposes every 1,000 ms
+    // because timeText ticks every second.
+    // Currently, SimpleDateFormat(...).format(Date(snoozeUntilMillis)) allocates a new
+    // SimpleDateFormat and Date  object on every 1-second tick, even when snoozeUntilMillis is 0L!
+    // The fix: Memoize it so it only formats when snoozeUntilMillis actually changes:
+    val locale = LocalLocale.current.platformLocale
+    val snoozeUntilFormattedEpoch = remember(snoozeUntilMillis, locale) {
+        if (snoozeUntilMillis > 0L) {
+            SimpleDateFormat("HH:mm", locale).format(Date(snoozeUntilMillis))
+        } else {
+            ""
+        }
+    }
+//    val snoozeUntilFormattedEpoch: String =
+//        SimpleDateFormat("HH:mm", LocalLocale.current.platformLocale)
+//            .format(Date(snoozeUntilMillis))
     val soundPlayer = rememberFlipSoundPlayer()
 
     var timeText by remember { mutableStateOf(currentFormattedTime()) }
@@ -234,7 +253,7 @@ fun RetroFlipClockAlarmApp() {
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "RETRO FLIP ALBUM",
+                            text = "RETRO FLIP ALARM",
                             color = Color(0xFFB8B0A2),
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 3.sp,
@@ -245,6 +264,8 @@ fun RetroFlipClockAlarmApp() {
                             alarmHour = alarmHour,
                             alarmMinute = alarmMinute,
                             alarmEnabled = alarmEnabled,
+                            snoozeUntilMillis = snoozeUntilMillis,
+                            snoozeUntilFormattedEpoch = snoozeUntilFormattedEpoch,
                             onTimeClick = { showTimePicker = true },
                             onToggle = { enabled ->
                                 AlarmPreferences.save(context, alarmHour, alarmMinute, enabled)
@@ -340,6 +361,36 @@ fun RetroFlipClockAlarmApp() {
                                         fontSize = 12.sp,
                                         fontFamily = FontFamily.Monospace
                                     )
+
+                                    // Snooze Until small pill/badge for portrait mode when active
+                                    val isSnoozeActive =
+                                        snoozeUntilMillis > System.currentTimeMillis()
+
+                                    // Edge-case:
+                                    // The issue: In portrait mode, the Surface wrapping
+                                    // "Snoozed until ..." has color = Color(0xFF1E1E1E), which is
+                                    // the exact same background color as its parent Card, and no
+                                    // internal padding or warm highlight color - making it blend
+                                    // into the card background!
+                                    // The fix: Give it a slightly lighter pill surface
+                                    // (Color(0xFF2B2B2B), padding, and the same warm amber text
+                                    // (Color(0xFFE07A5F) used in landscape so it visually pops
+                                    // as an active status badge.
+                                    AnimatedVisibility(visible = isSnoozeActive) {
+                                        Surface(
+                                            color = Color(0xFF2B2B2B),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "Snoozed until $snoozeUntilFormattedEpoch",
+                                                color = Color(0xFFE07A5F),
+                                                fontSize = 12.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
                                     TextButton(
                                         onClick = { showTimePicker = true }
                                     ) {
@@ -474,12 +525,21 @@ fun RetroFlipClockAlarmApp() {
                                     alarmHour = pickerState.hour
                                     alarmMinute = pickerState.minute
                                     showTimePicker = false
-                                    AlarmPreferences.save(context, alarmHour, alarmMinute, alarmEnabled)
+                                    AlarmPreferences.save(
+                                        context,
+                                        alarmHour,
+                                        alarmMinute,
+                                        alarmEnabled
+                                    )
                                     if (alarmEnabled) {
-                                        AlarmScheduler.scheduleAlarm(context, alarmHour, alarmMinute)
+                                        AlarmScheduler.scheduleAlarm(
+                                            context,
+                                            alarmHour,
+                                            alarmMinute
+                                        )
                                     }
                                 }
-                            ){
+                            ) {
                                 Text("Set")
                             }
                         }
@@ -532,6 +592,8 @@ private fun CompactAlarmPill(
     alarmHour: Int,
     alarmMinute: Int,
     alarmEnabled: Boolean,
+    snoozeUntilMillis: Long,
+    snoozeUntilFormattedEpoch: String,
     onTimeClick: () -> Unit,
     onToggle: (Boolean) -> Unit
 ) {
@@ -550,6 +612,16 @@ private fun CompactAlarmPill(
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace
             )
+            // Ultra-compact snooze until Text in amber color for landscape mode
+            val isSnoozeActive = snoozeUntilMillis > System.currentTimeMillis()
+            AnimatedVisibility(visible = isSnoozeActive) {
+                Text(
+                    text = "ZZZ $snoozeUntilFormattedEpoch",
+                    color = Color(0xFFE07A5F),
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
             TextButton(
                 onClick = onTimeClick,
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)

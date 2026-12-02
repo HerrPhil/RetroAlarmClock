@@ -38,6 +38,7 @@ class AlarmRingingService : Service() {
         when(intent?.action) {
             ACTION_DISMISS -> {
                 AlarmPreferences.setEnabled(this, false)
+                AlarmPreferences.setSnoozeUntil(this, 0L)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -55,7 +56,6 @@ class AlarmRingingService : Service() {
         _isRinging.value = true
 
         return  START_STICKY
-//        return super.onStartCommand(intent, flags, startId)
     }
 
     private fun startAlarmAudioAndVibration() {

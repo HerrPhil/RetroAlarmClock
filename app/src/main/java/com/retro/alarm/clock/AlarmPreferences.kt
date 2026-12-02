@@ -17,9 +17,13 @@ object AlarmPreferences {
     private const val KEY_HOUR = "alarm_hour"
     private const val KEY_MINUTE = "alarm_minute"
     private const val KEY_ENABLED = "alarm_enabled"
+    private const val KEY_SNOOZE_UNTIL = "alarm_snooze until"
 
     private val _isEnabledFlow = MutableStateFlow(false)
     val isEnabledFlow: StateFlow<Boolean> = _isEnabledFlow.asStateFlow()
+
+    private val _snoozeUntilFlow = MutableStateFlow(0L)
+    val snoozeUntilFlow: StateFlow<Long> = _snoozeUntilFlow.asStateFlow()
 
     fun save(
         context: Context,
@@ -47,10 +51,36 @@ object AlarmPreferences {
         _isEnabledFlow.value = isEnabled
     }
 
+    fun setSnoozeUntil(
+        context: Context,
+        snoozeUntilMillis: Long
+    ) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit {
+                putLong(KEY_SNOOZE_UNTIL, snoozeUntilMillis)
+            }
+        _snoozeUntilFlow.value = snoozeUntilMillis
+    }
+
     fun load(context: Context): AlarmState {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean(KEY_ENABLED, false)
         _isEnabledFlow.value = enabled
+
+        // Edge-case:
+        // The issue: Imagine a user snoozes an alarm until 07:06, turns off their phone at 07:04,
+        // and turns it back on at 08:00, snoozeUntilMillis is still stored on disk at 07:06 (>0L),
+        // so the badge would falsely say "Snoozed until 07:06" in the past!
+        // The fix: Check snoozeUntilMillis > System.currentTimeMillis(), and
+        // clear the stale value right now on load.
+        val rawSnooze = prefs.getLong(KEY_SNOOZE_UNTIL, 0L)
+        val validSnooze = if (rawSnooze > System.currentTimeMillis()) rawSnooze else 0L
+        if (rawSnooze != validSnooze) {
+            prefs.edit {
+                putLong(KEY_SNOOZE_UNTIL, 0L)
+            }
+        }
+        _snoozeUntilFlow.value = validSnooze
         return AlarmState(
          hour = prefs.getInt(KEY_HOUR, 7),
             minute = prefs.getInt(KEY_MINUTE, 0),
