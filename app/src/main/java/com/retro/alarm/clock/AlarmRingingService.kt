@@ -74,10 +74,10 @@ class AlarmRingingService : Service() {
         }
 
         vibrator = if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S){
-            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
         } else {
             @Suppress("DEPRECATION")
-            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            getSystemService(VIBRATOR_SERVICE) as Vibrator
         }
 
         val pattern = longArrayOf(0,600, 400)
