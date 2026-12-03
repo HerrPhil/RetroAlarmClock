@@ -135,7 +135,6 @@ fun FlipDigitCard(
                 .background(Color(0xFF090909))
                 .align(Alignment.Center)
         )
-
     }
 }
 

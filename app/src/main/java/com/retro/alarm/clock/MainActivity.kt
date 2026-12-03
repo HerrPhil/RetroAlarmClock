@@ -17,10 +17,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -65,9 +70,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -82,7 +89,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.compose.ui.platform.LocalLocale
 
 class MainActivity : ComponentActivity() {
 
@@ -178,15 +184,14 @@ fun RetroFlipClockAlarmApp() {
             ""
         }
     }
-//    val snoozeUntilFormattedEpoch: String =
-//        SimpleDateFormat("HH:mm", LocalLocale.current.platformLocale)
-//            .format(Date(snoozeUntilMillis))
     val soundPlayer = rememberFlipSoundPlayer()
 
     var timeText by remember { mutableStateOf(currentFormattedTime()) }
     var alarmHour by remember { mutableIntStateOf(initialState.hour) }
     var alarmMinute by remember { mutableIntStateOf(initialState.minute) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
+    // --- Night Mode State & Smooth Transitions ---
+    var isNightMode by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -195,13 +200,47 @@ fun RetroFlipClockAlarmApp() {
         }
     }
 
+    // Exit night mode
+    LaunchedEffect(isLandscape, isAlarmRinging) {
+        if (!isLandscape || isAlarmRinging) {
+            isNightMode = false
+        }
+    }
+
     val parts = timeText.split(":")
     val hours = parts.getOrElse(0) { "00" }
     val minutes = parts.getOrElse(1) { "00" }
 
+    // night-mode values
+    val activeNightMode = isLandscape && isNightMode
+
+    val backgroundColor by animateColorAsState(
+        targetValue = if (activeNightMode) Color(0xFF050505) else Color(0xFF121212),
+        animationSpec = tween(durationMillis = 400),
+        label = "bgColor"
+    )
+
+    val cardColor by animateColorAsState(
+        targetValue = if (activeNightMode) Color(0xFF0E0909) else Color(0xFF1E1E1E),
+        animationSpec = tween(durationMillis = 400),
+        label = "cardColor"
+    )
+
+    val digitColor by animateColorAsState(
+        targetValue = if (activeNightMode) Color(0xFFB83B2A) else Color(0xFFF2ECE1),
+        animationSpec = tween(durationMillis = 400),
+        label = "digitColor"
+    )
+
+    val chromeAlpha by animateFloatAsState(
+        targetValue = if (activeNightMode) 0.35f else 1f,
+        animationSpec = tween(durationMillis = 400),
+        label = "chromeAlpha"
+    )
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF121212)
+        color = backgroundColor // Compose knows to extract Color from State
     ) {
 
         // Some things that BoxWithConstraints does for us:
@@ -220,16 +259,35 @@ fun RetroFlipClockAlarmApp() {
         ) {
 //            val isLandscape = maxWidth > maxHeight
 
-            // Keep screen awake automatically while in landscape desk-clock mode
-            DisposableEffect(isLandscape) {
+            // Keep screen awake in landscape AND dim backlight to 2% in night mode.
+            DisposableEffect(isLandscape, activeNightMode) {
+
                 val window = (context as? Activity)?.window
+
                 if (isLandscape) {
                     window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
                     window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
+
+                if (window != null) {
+                    val params = window.attributes
+                    params.screenBrightness = if (activeNightMode) {
+                        0.02f
+                    } else {
+                        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
+                    window.attributes = params
+                }
+
                 onDispose {
                     window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (window != null) {
+                        val params = window.attributes
+                        params.screenBrightness =
+                            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        window.attributes = params
+                    }
                 }
             }
 
@@ -241,14 +299,23 @@ fun RetroFlipClockAlarmApp() {
                 val cardWidth = cardHeight * 0.82f
 
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null // Prevents bright ripple flash in a dark room
+                        ) {
+                            isNightMode = !isNightMode
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
 
                     // Compact Top Bar: Title + Compact Alarm Pill
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -284,6 +351,8 @@ fun RetroFlipClockAlarmApp() {
                         minutes = minutes,
                         cardWidth = cardWidth,
                         cardHeight = cardHeight,
+                        cardColor = cardColor,
+                        textColor = digitColor,
                         onFlip = { soundPlayer.play() }
                     )
 
@@ -387,7 +456,10 @@ fun RetroFlipClockAlarmApp() {
                                                 color = Color(0xFFE07A5F),
                                                 fontSize = 12.sp,
                                                 fontFamily = FontFamily.Monospace,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                modifier = Modifier.padding(
+                                                    horizontal = 8.dp,
+                                                    vertical = 4.dp
+                                                )
                                             )
                                         }
                                     }
@@ -446,34 +518,7 @@ fun RetroFlipClockAlarmApp() {
         )
 
         // Automatically default to compact keyboard input in landscape, with a toggle to switch
-//        var useKeyboardInput by rememberSaveable<Boolean> { mutableStateOf(false)}
         var useKeyboardInput by rememberSaveable { mutableStateOf(isLandscape) }
-
-
-        // Original
-//        AlertDialog(
-//            onDismissRequest = { showTimePicker = false },
-//            confirmButton = {
-//                TextButton(onClick = {
-//                    alarmHour = pickerState.hour
-//                    alarmMinute = pickerState.minute
-//                    showTimePicker = false
-//                    AlarmPreferences.save(context, alarmHour, alarmMinute, alarmEnabled)
-//                    if (alarmEnabled) {
-//                        AlarmScheduler.scheduleAlarm(context, alarmHour, alarmMinute)
-//                    }
-//                }) {
-//                    Text("Set")
-//                }
-//            },
-//            dismissButton = {
-//                TextButton(onClick = { showTimePicker = false }) {
-//                    Text("Cancel")
-//                }
-//            },
-//            text = { TimePicker(state = pickerState) },
-//            properties = DialogProperties(usePlatformDefaultWidth = false)
-//        )
 
         // Refactoring for Landscape
         BasicAlertDialog(
@@ -554,12 +599,16 @@ private fun currentFormattedTime(): String {
     return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 }
 
+// Pass cardColor and textColor through FlipClockRow down to FlipDigitCard
+// (with default values so the portrait FlipClockRow call doesn't even need changes).
 @Composable
 private fun FlipClockRow(
     hours: String,
     minutes: String,
     cardWidth: Dp,
     cardHeight: Dp,
+    cardColor: Color = Color(0xFF1E1E1E),
+    textColor: Color = Color(0xFFF2ECE1),
     onFlip: () -> Unit
 ) {
     Row(
@@ -570,11 +619,13 @@ private fun FlipClockRow(
             value = hours,
             width = cardWidth,
             height = cardHeight,
+            cardColor = cardColor,
+            textColor = textColor,
             onFlip = onFlip
         )
         Text(
             text = ":",
-            color = Color(0xFFF2ECE1),
+            color = textColor,
             fontSize = (cardHeight.value * 0.45f).sp,
             fontFamily = FontFamily.Monospace
         )
@@ -582,6 +633,8 @@ private fun FlipClockRow(
             value = minutes,
             width = cardWidth,
             height = cardHeight,
+            cardColor = cardColor,
+            textColor = textColor,
             onFlip = onFlip
         )
     }
