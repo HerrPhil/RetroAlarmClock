@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -48,6 +49,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,7 +95,8 @@ import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : ComponentActivity() {
 
-    // Declare notification permission launcher to allow.
+    // Declare notification permission launcher to allow the app to prompt for notification access
+    // and opens the "Full Screen Notifications" toggle if it is disabled.
     // Otherwise, startForegroundService() runs silently in the background unless you explicitly
     // ask the user for two permissions at runtime.
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -170,6 +174,9 @@ fun RetroFlipClockAlarmApp() {
     val isAlarmRinging by AlarmRingingService.isRinging.collectAsState()
     val alarmEnabled by AlarmPreferences.isEnabledFlow.collectAsState()
     val snoozeUntilMillis by AlarmPreferences.snoozeUntilFlow.collectAsState()
+    // new state for AM/PM badge
+    val is24Hour by AlarmPreferences.is24HourFlow.collectAsState()
+
     // Edge-case:
     // The issue: RetroFlipClockAlarmApp recomposes every 1,000 ms
     // because timeText ticks every second.
@@ -177,25 +184,36 @@ fun RetroFlipClockAlarmApp() {
     // SimpleDateFormat and Date  object on every 1-second tick, even when snoozeUntilMillis is 0L!
     // The fix: Memoize it so it only formats when snoozeUntilMillis actually changes:
     val locale = LocalLocale.current.platformLocale
-    val snoozeUntilFormattedEpoch = remember(snoozeUntilMillis, locale) {
+    // Remember the 3 attributes when they change then format the snooze until string again.
+    // Otherwise, it remains unchanged from the previous formatting.
+    // Improves recomposition performance.
+    val snoozeUntilFormattedEpoch = remember(
+        snoozeUntilMillis,
+        locale,
+        is24Hour) {
         if (snoozeUntilMillis > 0L) {
-            SimpleDateFormat("HH:mm", locale).format(Date(snoozeUntilMillis))
+            SimpleDateFormat(
+                if (is24Hour) "HH:mm" else "hh:mm a",
+                locale
+            ).format(Date(snoozeUntilMillis))
         } else {
             ""
         }
     }
     val soundPlayer = rememberFlipSoundPlayer()
 
-    var timeText by remember { mutableStateOf(currentFormattedTime()) }
     var alarmHour by remember { mutableIntStateOf(initialState.hour) }
     var alarmMinute by remember { mutableIntStateOf(initialState.minute) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     // --- Night Mode State & Smooth Transitions ---
     var isNightMode by rememberSaveable { mutableStateOf(false) }
 
+    // Clock ticker - trigger re-composition every second.
+    // For AM/PM badge feature, track Calendar or current time.
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            timeText = currentFormattedTime()
+            nowMillis = System.currentTimeMillis()
             delay(1000L.milliseconds)
         }
     }
@@ -206,10 +224,6 @@ fun RetroFlipClockAlarmApp() {
             isNightMode = false
         }
     }
-
-    val parts = timeText.split(":")
-    val hours = parts.getOrElse(0) { "00" }
-    val minutes = parts.getOrElse(1) { "00" }
 
     // night-mode values
     val activeNightMode = isLandscape && isNightMode
@@ -238,6 +252,32 @@ fun RetroFlipClockAlarmApp() {
         label = "chromeAlpha"
     )
 
+    // attributes for AM/PM badge
+
+    val calendar = remember(nowMillis) {
+        java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+    }
+    val rawHour24 = calendar.get(java.util.Calendar.HOUR_OF_DAY)
+    val rawMinute = calendar.get(java.util.Calendar.MINUTE)
+
+    val hours = remember(rawHour24, is24Hour) {
+        val displayHour = if (is24Hour) {
+            rawHour24
+        } else {
+            when {
+                rawHour24 == 0 -> 12
+                rawHour24 > 12 -> rawHour24 - 12
+                else -> rawHour24
+            }
+        }
+        String.format(Locale.US, "%02d", displayHour)
+    }
+    val minutes = remember(rawMinute) {
+        String.format(Locale.US, "%02d", rawMinute)
+    }
+    // This is the AM/PM business rule; UI stays dumb - always pass badge to flip card!
+    val amPmBadge = if (is24Hour) null else if (rawHour24 < 12) "AM" else "PM"
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = backgroundColor // Compose knows to extract Color from State
@@ -257,7 +297,6 @@ fun RetroFlipClockAlarmApp() {
                 .systemBarsPadding() // Prevents camera cutout and navigation bar overlap
                 .padding(24.dp)
         ) {
-//            val isLandscape = maxWidth > maxHeight
 
             // Keep screen awake in landscape AND dim backlight to 2% in night mode.
             DisposableEffect(isLandscape, activeNightMode) {
@@ -327,12 +366,16 @@ fun RetroFlipClockAlarmApp() {
                             fontSize = 13.sp
                         )
 
+                        // AM/PM badge filter chip to toggle is24Hour
+                        ToggleAmPmChip(context, is24Hour)
+
                         CompactAlarmPill(
                             alarmHour = alarmHour,
                             alarmMinute = alarmMinute,
                             alarmEnabled = alarmEnabled,
                             snoozeUntilMillis = snoozeUntilMillis,
                             snoozeUntilFormattedEpoch = snoozeUntilFormattedEpoch,
+                            is24Hour = is24Hour,
                             onTimeClick = { showTimePicker = true },
                             onToggle = { enabled ->
                                 AlarmPreferences.save(context, alarmHour, alarmMinute, enabled)
@@ -353,6 +396,7 @@ fun RetroFlipClockAlarmApp() {
                         cardHeight = cardHeight,
                         cardColor = cardColor,
                         textColor = digitColor,
+                        amPmBadge = amPmBadge,
                         onFlip = { soundPlayer.play() }
                     )
 
@@ -370,7 +414,9 @@ fun RetroFlipClockAlarmApp() {
                     }
                 }
             } else {
+
                 // --- PORTRAIT DESK-CLOCK LAYOUT ---
+
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -384,11 +430,15 @@ fun RetroFlipClockAlarmApp() {
                         fontSize = 14.sp
                     )
 
+                    // AM/PM badge filter chip to toggle is24Hour
+                    ToggleAmPmChip(context, is24Hour)
+
                     FlipClockRow(
                         hours = hours,
                         minutes = minutes,
                         cardWidth = 115.dp,
                         cardHeight = 150.dp,
+                        amPmBadge = amPmBadge,
                         onFlip = { soundPlayer.play() }
                     )
 
@@ -463,16 +513,15 @@ fun RetroFlipClockAlarmApp() {
                                             )
                                         }
                                     }
+
                                     TextButton(
                                         onClick = { showTimePicker = true }
                                     ) {
                                         Text(
-                                            text = String.format(
-                                                Locale.US,
-                                                "%02d:%02d",
-                                                alarmHour,
-                                                alarmMinute
-                                            ),
+                                            text = formatHourMinute(
+                                                hour24 = alarmHour,
+                                                minute = alarmMinute,
+                                                is24Hour),
                                             color = Color(0xFFF2ECE1),
                                             fontSize = 28.sp,
                                             fontFamily = FontFamily.Monospace
@@ -514,7 +563,7 @@ fun RetroFlipClockAlarmApp() {
         val pickerState = rememberTimePickerState(
             initialHour = alarmHour,
             initialMinute = alarmMinute,
-            is24Hour = true
+            is24Hour = is24Hour // The AM/PM badge's is24Hour flag drives this now!
         )
 
         // Automatically default to compact keyboard input in landscape, with a toggle to switch
@@ -595,10 +644,6 @@ fun RetroFlipClockAlarmApp() {
     }
 }
 
-private fun currentFormattedTime(): String {
-    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-}
-
 // Pass cardColor and textColor through FlipClockRow down to FlipDigitCard
 // (with default values so the portrait FlipClockRow call doesn't even need changes).
 @Composable
@@ -609,6 +654,7 @@ private fun FlipClockRow(
     cardHeight: Dp,
     cardColor: Color = Color(0xFF1E1E1E),
     textColor: Color = Color(0xFFF2ECE1),
+    amPmBadge: String?,
     onFlip: () -> Unit
 ) {
     Row(
@@ -621,6 +667,7 @@ private fun FlipClockRow(
             height = cardHeight,
             cardColor = cardColor,
             textColor = textColor,
+            cornerBadge = amPmBadge,
             onFlip = onFlip
         )
         Text(
@@ -629,6 +676,7 @@ private fun FlipClockRow(
             fontSize = (cardHeight.value * 0.45f).sp,
             fontFamily = FontFamily.Monospace
         )
+        // Leave minutes corner badge null (default)
         FlipDigitCard(
             value = minutes,
             width = cardWidth,
@@ -647,6 +695,7 @@ private fun CompactAlarmPill(
     alarmEnabled: Boolean,
     snoozeUntilMillis: Long,
     snoozeUntilFormattedEpoch: String,
+    is24Hour: Boolean,
     onTimeClick: () -> Unit,
     onToggle: (Boolean) -> Unit
 ) {
@@ -680,7 +729,10 @@ private fun CompactAlarmPill(
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
             ) {
                 Text(
-                    text = String.format(Locale.US, "%02d:%02d", alarmHour, alarmMinute),
+                    text = formatHourMinute(
+                        hour24 = alarmHour,
+                        minute = alarmMinute,
+                        is24Hour),
                     color = Color(0xFFF2ECE1),
                     fontSize = 20.sp,
                     fontFamily = FontFamily.Monospace
@@ -710,5 +762,36 @@ private fun DismissAlarmButton(
             fontWeight = FontWeight.Bold,
             fontSize = 16.sp
         )
+    }
+}
+
+@Composable
+fun ToggleAmPmChip(context: Context, is24Hour: Boolean) {
+    // AM/PM badge filter chip to toggle is24Hour
+    FilterChip(
+        selected = is24Hour,
+        onClick = { AlarmPreferences.set24Hour(context, !is24Hour) },
+        label = {
+            if (is24Hour) Text(text = "24H") else Text(text = "12H")
+        }
+    )
+
+}
+
+private fun formatHourMinute(
+    hour24: Int,
+    minute: Int,
+    is24Hour: Boolean
+): String {
+    return if (is24Hour) {
+        String.format(Locale.US, "%02d:%02d", hour24, minute)
+    } else {
+        val hour12 = when {
+            hour24 == 0 -> 12
+            hour24 > 12 -> hour24 - 12
+            else -> hour24
+        }
+        val amPm = if (hour24 < 12) "AM" else "PM"
+        String.format(Locale.US, "%02d:%02d %s", hour12, minute, amPm)
     }
 }

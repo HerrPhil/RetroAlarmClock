@@ -108,13 +108,19 @@ class AlarmRingingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // Good UI learning about notifications:
+        // By added .setContentIntent(fullScreenPendingIntent), if the phone happens to be unlocked
+        // when an alarm fires and Android displays a heads-up notification banner instead of waking
+        // the lock screen, tapping the notification banner will also open AlarmRingingActivity.
+        @Suppress("FullScreenIntentPolicy")
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Retro Flip Alarm")
             .setContentText("Wake up!")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setFullScreenIntent(fullScreenPendingIntent, true)
+            .setContentIntent(fullScreenPendingIntent) // unlocked screen
+            .setFullScreenIntent(fullScreenPendingIntent, true) // locked screen
             .addAction(0, "Snooze (5m)", snoozeIntent)
             .addAction(0, "Dismiss", dismissIntent)
             .setOngoing(true)

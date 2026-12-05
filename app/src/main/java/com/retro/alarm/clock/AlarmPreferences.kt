@@ -18,12 +18,16 @@ object AlarmPreferences {
     private const val KEY_MINUTE = "alarm_minute"
     private const val KEY_ENABLED = "alarm_enabled"
     private const val KEY_SNOOZE_UNTIL = "alarm_snooze until"
+    private const val KEY_IS_24_HOUR = "alarm_is_24_hour"
 
     private val _isEnabledFlow = MutableStateFlow(false)
     val isEnabledFlow: StateFlow<Boolean> = _isEnabledFlow.asStateFlow()
 
     private val _snoozeUntilFlow = MutableStateFlow(0L)
     val snoozeUntilFlow: StateFlow<Long> = _snoozeUntilFlow.asStateFlow()
+
+    private val _is24HourFlow = MutableStateFlow(false)
+    val is24HourFlow: StateFlow<Boolean> = _is24HourFlow.asStateFlow()
 
     fun save(
         context: Context,
@@ -62,6 +66,17 @@ object AlarmPreferences {
         _snoozeUntilFlow.value = snoozeUntilMillis
     }
 
+    fun set24Hour(
+        context: Context,
+        is24Hour: Boolean
+    ) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit {
+                putBoolean(KEY_IS_24_HOUR, is24Hour)
+            }
+        _is24HourFlow.value = is24Hour
+    }
+
     fun load(context: Context): AlarmState {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean(KEY_ENABLED, false)
@@ -81,6 +96,11 @@ object AlarmPreferences {
             }
         }
         _snoozeUntilFlow.value = validSnooze
+
+        // 12/24 hour AM/PM toggle feature
+        val is24Hour = prefs.getBoolean(KEY_IS_24_HOUR, false)
+        _is24HourFlow.value = is24Hour
+
         return AlarmState(
          hour = prefs.getInt(KEY_HOUR, 7),
             minute = prefs.getInt(KEY_MINUTE, 0),
