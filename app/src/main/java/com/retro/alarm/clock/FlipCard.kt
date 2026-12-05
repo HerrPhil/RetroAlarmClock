@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,7 @@ fun FlipDigitCard(
     fontSize: TextUnit = (height.value * 0.6f).sp,
     cardColor: Color = Color(0xFF1E1E1E),
     textColor: Color = Color(0xFFF2ECE1),
+    cornerBadge: String? = null, // e.g., "AM" or "PM" in 12-hour mode
     onFlip: () -> Unit = {}
 ) {
     var currentValue by remember { mutableStateOf(value) }
@@ -135,6 +137,20 @@ fun FlipDigitCard(
                 .background(Color(0xFF090909))
                 .align(Alignment.Center)
         )
+
+        // Retro AM/PM Badge in the bottom-left corner
+        if (cornerBadge != null) {
+            Text(
+                text = cornerBadge,
+                color = textColor.copy(alpha = 0.75f),
+                fontSize = (height.value * 0.11f).sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 10.dp, bottom = 8.dp)
+            )
+        }
     }
 }
 
