@@ -1,70 +1,56 @@
 package com.retro.alarm.clock
 
 import android.content.Context
+import androidx.compose.runtime.saveable.Saver
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
-data class AlarmState(
-    val hour: Int = 7,
-    val minute: Int = 0,
-    val isEnabled: Boolean = false
+data class AlarmItem(
+    val id: Int,
+    val hour: Int,
+    val minute: Int,
+    val label: String = "",
+    val isEnabled: Boolean = true,
+    val snoozeUntilMillis: Long = 0L
+)
+
+val AlarmItemSaver = Saver<AlarmItem?, List<Any>>(
+    save = { item ->
+        if (item == null) emptyList()
+        else listOf(
+            item.id,
+            item.hour,
+            item.minute,
+            item.label,
+            item.isEnabled,
+            item.snoozeUntilMillis
+        )
+    },
+    restore = { list ->
+        if (list.isEmpty()) null
+        else AlarmItem(
+            id = list[0] as Int,
+            hour = list[1] as Int,
+            minute = list[2] as Int,
+            label = list[3] as String,
+            isEnabled = list[4] as Boolean,
+            snoozeUntilMillis = list[5] as Long
+        )
+    }
 )
 
 object AlarmPreferences {
     private const val PREFS_NAME = "retro_flip_alarm_prefs"
-    private const val KEY_HOUR = "alarm_hour"
-    private const val KEY_MINUTE = "alarm_minute"
-    private const val KEY_ENABLED = "alarm_enabled"
-    private const val KEY_SNOOZE_UNTIL = "alarm_snooze until"
     private const val KEY_IS_24_HOUR = "alarm_is_24_hour"
-
-    private val _isEnabledFlow = MutableStateFlow(false)
-    val isEnabledFlow: StateFlow<Boolean> = _isEnabledFlow.asStateFlow()
-
-    private val _snoozeUntilFlow = MutableStateFlow(0L)
-    val snoozeUntilFlow: StateFlow<Long> = _snoozeUntilFlow.asStateFlow()
-
+    private const val KEY_ALARMS_JSON = "saved_alarms_json"
     private val _is24HourFlow = MutableStateFlow(false)
     val is24HourFlow: StateFlow<Boolean> = _is24HourFlow.asStateFlow()
-
-    fun save(
-        context: Context,
-        hour: Int,
-        minute: Int,
-        isEnabled: Boolean
-    ) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit {
-                putInt(KEY_HOUR, hour)
-                    .putInt(KEY_MINUTE, minute)
-                    .putBoolean(KEY_ENABLED, isEnabled)
-            }
-        _isEnabledFlow.value = isEnabled
-    }
-
-    fun setEnabled(
-        context: Context,
-        isEnabled: Boolean
-    ) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit {
-                    putBoolean(KEY_ENABLED, isEnabled)
-            }
-        _isEnabledFlow.value = isEnabled
-    }
-
-    fun setSnoozeUntil(
-        context: Context,
-        snoozeUntilMillis: Long
-    ) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit {
-                putLong(KEY_SNOOZE_UNTIL, snoozeUntilMillis)
-            }
-        _snoozeUntilFlow.value = snoozeUntilMillis
-    }
+    private val _alarmsFlow = MutableStateFlow<List<AlarmItem>>(emptyList())
+    val alarmsFlow: StateFlow<List<AlarmItem>> = _alarmsFlow.asStateFlow()
 
     fun set24Hour(
         context: Context,
@@ -77,34 +63,92 @@ object AlarmPreferences {
         _is24HourFlow.value = is24Hour
     }
 
-    fun load(context: Context): AlarmState {
+    fun load(context: Context): List<AlarmItem> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val enabled = prefs.getBoolean(KEY_ENABLED, false)
-        _isEnabledFlow.value = enabled
-
-        // Edge-case:
-        // The issue: Imagine a user snoozes an alarm until 07:06, turns off their phone at 07:04,
-        // and turns it back on at 08:00, snoozeUntilMillis is still stored on disk at 07:06 (>0L),
-        // so the badge would falsely say "Snoozed until 07:06" in the past!
-        // The fix: Check snoozeUntilMillis > System.currentTimeMillis(), and
-        // clear the stale value right now on load.
-        val rawSnooze = prefs.getLong(KEY_SNOOZE_UNTIL, 0L)
-        val validSnooze = if (rawSnooze > System.currentTimeMillis()) rawSnooze else 0L
-        if (rawSnooze != validSnooze) {
-            prefs.edit {
-                putLong(KEY_SNOOZE_UNTIL, 0L)
-            }
-        }
-        _snoozeUntilFlow.value = validSnooze
 
         // 12/24 hour AM/PM toggle feature
         val is24Hour = prefs.getBoolean(KEY_IS_24_HOUR, false)
         _is24HourFlow.value = is24Hour
 
-        return AlarmState(
-         hour = prefs.getInt(KEY_HOUR, 7),
-            minute = prefs.getInt(KEY_MINUTE, 0),
-            isEnabled = enabled
-        )
+        // multi-alarm list
+        val now = System.currentTimeMillis()
+        val rawJson = prefs.getString(KEY_ALARMS_JSON, null)
+        val parsed = if (rawJson.isNullOrBlank()) {
+            // Seed with one default 7:00 AM alarm on first launch
+            listOf(AlarmItem(id = 1001, hour = 7, minute = 0, label = "Wake up", isEnabled = false))
+        } else {
+            val array = JSONArray(rawJson)
+            (0 until array.length()).map { i ->
+                val obj = array.getJSONObject(i)
+                val rawSnooze = obj.optLong("snoozeUntilMillis", 0L)
+                AlarmItem(
+                    id = obj.getInt("id"),
+                    hour = obj.getInt("hour"),
+                    minute = obj.getInt("minute"),
+                    label = obj.optString("label", ""),
+                    isEnabled = obj.optBoolean("isEnabled", false),
+                    // edge case: Check snoozeUntilMillis > System.currentTimeMillis()
+                    snoozeUntilMillis = if (rawSnooze > now) rawSnooze else 0L
+                )
+            }
+        }
+        val sorted = parsed.sortedWith(compareBy({ it.hour }, { it.minute }))
+        saveList(context, sorted)
+        return sorted
     }
+
+    fun upsertAlarm(context: Context, alarm: AlarmItem) {
+        val current = _alarmsFlow.value.toMutableList()
+        val index = current.indexOfFirst { it.id == alarm.id }
+        if (index >= 0) current[index] = alarm else current.add(alarm)
+        saveList(context, current.sortedWith(compareBy({ it.hour }, { it.minute })))
+    }
+
+    fun deleteAlarm(context: Context, alarmId: Int) {
+        val updated = _alarmsFlow.value.filterNot { it.id == alarmId }
+        saveList(context, updated) // no sort - removed value from sorted list
+    }
+
+    fun updateAlarmStatus(
+        context: Context,
+        alarmId: Int,
+        isEnabled: Boolean,
+        snoozeUntilMillis: Long = 0L
+    ) {
+        // Ensure _alarmsFlow is hydrated if called from a background Receiver/Service
+        if (_alarmsFlow.value.isEmpty()) load(context)
+        val updated = _alarmsFlow.value.map { item ->
+            if (item.id == alarmId) {
+                item.copy(isEnabled = isEnabled, snoozeUntilMillis = snoozeUntilMillis)
+            } else {
+                item
+            }
+        }
+        saveList(context, updated)
+    }
+
+    fun nextAvailableId(): Int {
+        val maxId = _alarmsFlow.value.maxOfOrNull { it.id } ?: 1000
+        return maxId + 1
+    }
+
+    private fun saveList(context: Context, alarms: List<AlarmItem>) {
+        val array = JSONArray()
+        alarms.forEach { alarm ->
+            array.put(
+                JSONObject().apply {
+                    put("id", alarm.id)
+                    put("hour", alarm.hour)
+                    put("minute", alarm.minute)
+                    put("label", alarm.label)
+                    put("isEnabled", alarm.isEnabled)
+                    put("snoozeUntilMillis", alarm.snoozeUntilMillis)
+                }
+            )
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putString(KEY_ALARMS_JSON, array.toString()) }
+        _alarmsFlow.value = alarms
+    }
+
 }

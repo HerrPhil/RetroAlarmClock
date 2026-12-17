@@ -8,20 +8,17 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val validActions = setOf(
             Intent.ACTION_BOOT_COMPLETED,
-//            Intent.ACTION_LOCKED_BOOT_COMPLETED,
             "android.intent.action.QUICKBOOT_POWERON"
         )
         if (intent.action !in validActions) return
 
         // Otherwise ...
 
-        val savedAlarm = AlarmPreferences.load(context)
-        if (savedAlarm.isEnabled) {
-            AlarmScheduler.scheduleAlarm(
-                context = context,
-                hour = savedAlarm.hour,
-                minute = savedAlarm.minute
-            )
+        // Hydrate all alarms
+        val alarms = AlarmPreferences.load(context)
+        //only re-schedule the enabled alarms
+        alarms.filter { it.isEnabled }.forEach { alarm ->
+            AlarmScheduler.scheduleAlarm(context, alarm)
         }
     }
 }
