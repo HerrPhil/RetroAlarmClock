@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BrightnessLow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Schedule
@@ -64,6 +65,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -102,6 +105,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 class MainActivity : ComponentActivity() {
@@ -191,6 +195,7 @@ fun RetroFlipClockAlarmApp() {
     val alarms by AlarmPreferences.alarmsFlow.collectAsState()
     val isAlarmRinging by AlarmRingingService.isRinging.collectAsState()
     val is24Hour by AlarmPreferences.is24HourFlow.collectAsState()
+    val nightBrightness by AlarmPreferences.nightBrightnessFlow.collectAsState()
     val soundPlayer = rememberFlipSoundPlayer()
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -319,7 +324,7 @@ fun RetroFlipClockAlarmApp() {
         ) {
 
             // Keep screen awake in landscape AND dim backlight to 2% in night mode.
-            DisposableEffect(isLandscape, activeNightMode) {
+            DisposableEffect(isLandscape, activeNightMode, nightBrightness) {
 
                 val window = (context as? Activity)?.window
 
@@ -332,7 +337,7 @@ fun RetroFlipClockAlarmApp() {
                 if (window != null) {
                     val params = window.attributes
                     params.screenBrightness = if (activeNightMode) {
-                        0.02f
+                        nightBrightness // Dynamically tracks 0.02f..0.35f in real time!
                     } else {
                         WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                     }
@@ -424,11 +429,47 @@ fun RetroFlipClockAlarmApp() {
                     if (isAlarmRinging) {
                         DismissAlarmButton(onClick = {
                             context.startService(
-                                Intent(context, AlarmRingingService::class.java).apply {
+                                Intent(
+                                    context,
+                                    AlarmRingingService::class.java
+                                ).apply {
                                     action = AlarmRingingService.ACTION_DISMISS
                                 }
                             )
                         })
+                    } else if (activeNightMode) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth(0.65f)
+                                .alpha(0.75f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.BrightnessLow,
+                                contentDescription = "Night brightness",
+                                tint = Color(0xFFB83B2A)
+                            )
+                            Slider(
+                                value = nightBrightness,
+                                onValueChange = { newValue ->
+                                    AlarmPreferences.setNightBrightness(context, newValue)
+                                },
+                                valueRange = 0.02f..0.35f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color(0xFFB83B2A),
+                                    activeTrackColor = Color(0xFFB83B2A),
+                                    inactiveTrackColor = Color(0xFF2B1411)
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${(nightBrightness * 100).roundToInt()}%",
+                                color = Color(0xFFB83B2A),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp
+                            )
+                        }
                     } else {
                         Spacer(modifier = Modifier.height(4.dp))
                     }

@@ -47,8 +47,11 @@ object AlarmPreferences {
     private const val PREFS_NAME = "retro_flip_alarm_prefs"
     private const val KEY_IS_24_HOUR = "alarm_is_24_hour"
     private const val KEY_ALARMS_JSON = "saved_alarms_json"
+    private const val KEY_NIGHT_BRIGHTNESS = "alarm_night_brightness"
     private val _is24HourFlow = MutableStateFlow(false)
     val is24HourFlow: StateFlow<Boolean> = _is24HourFlow.asStateFlow()
+    private val _nightBrightnessFlow = MutableStateFlow(0.10f)
+    val nightBrightnessFlow: StateFlow<Float> = _nightBrightnessFlow.asStateFlow()
     private val _alarmsFlow = MutableStateFlow<List<AlarmItem>>(emptyList())
     val alarmsFlow: StateFlow<List<AlarmItem>> = _alarmsFlow.asStateFlow()
 
@@ -63,12 +66,27 @@ object AlarmPreferences {
         _is24HourFlow.value = is24Hour
     }
 
+    fun setNightBrightness(context: Context, brightness: Float) {
+        val clamped = brightness.coerceIn(0.02f, 0.35f)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit {
+                putFloat(KEY_NIGHT_BRIGHTNESS, clamped)
+            }
+        _nightBrightnessFlow.value = clamped
+    }
+
     fun load(context: Context): List<AlarmItem> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         // 12/24 hour AM/PM toggle feature
         val is24Hour = prefs.getBoolean(KEY_IS_24_HOUR, false)
         _is24HourFlow.value = is24Hour
+
+        // Night Brightness feature
+        val savedBrightness = prefs
+            .getFloat(KEY_NIGHT_BRIGHTNESS, 0.10f)
+            .coerceIn(0.02f, 0.35f)
+        _nightBrightnessFlow.value = savedBrightness
 
         // multi-alarm list
         val now = System.currentTimeMillis()
