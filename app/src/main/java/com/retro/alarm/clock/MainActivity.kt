@@ -29,6 +29,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -233,6 +234,8 @@ fun RetroFlipClockAlarmApp() {
 
     // --- Night Mode State & Smooth Transitions ---
     var isNightMode by rememberSaveable { mutableStateOf(false) }
+    val activeNightMode = isLandscape && isNightMode
+    var showBrightnessSlider by remember { mutableStateOf(false) }
 
     // Clock ticker - trigger re-composition every second.
     // For AM/PM badge feature, track Calendar or current time.
@@ -250,8 +253,18 @@ fun RetroFlipClockAlarmApp() {
         }
     }
 
-    // night-mode values
-    val activeNightMode = isLandscape && isNightMode
+    // Show the slider when entering night mode, and reset the 4-second countdown
+    // every time `nightBrightness` changes while dragging!
+    LaunchedEffect(activeNightMode, nightBrightness) {
+        if (activeNightMode) {
+            showBrightnessSlider = true
+            delay(4000L.milliseconds)
+            showBrightnessSlider = false
+        } else {
+            showBrightnessSlider = false
+        }
+    }
+
 
     val backgroundColor by animateColorAsState(
         targetValue = if (activeNightMode) Color(0xFF050505) else Color(0xFF121212),
@@ -369,7 +382,15 @@ fun RetroFlipClockAlarmApp() {
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null // Prevents bright ripple flash in a dark room
                         ) {
-                            isNightMode = !isNightMode
+                            if (!isNightMode) {
+                                isNightMode = true
+                            } else if (!showBrightnessSlider) {
+                                // Slider auto-hid: tap once to bring the controls back without blinding you
+                                showBrightnessSlider = true
+                            } else {
+                                // Slider is already visible: tap again to exit night mode
+                                isNightMode = false
+                            }
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
@@ -437,41 +458,55 @@ fun RetroFlipClockAlarmApp() {
                                 }
                             )
                         })
-                    } else if (activeNightMode) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth(0.65f)
-                                .alpha(0.75f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.BrightnessLow,
-                                contentDescription = "Night brightness",
-                                tint = Color(0xFFB83B2A)
-                            )
-                            Slider(
-                                value = nightBrightness,
-                                onValueChange = { newValue ->
-                                    AlarmPreferences.setNightBrightness(context, newValue)
-                                },
-                                valueRange = 0.02f..0.35f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFFB83B2A),
-                                    activeTrackColor = Color(0xFFB83B2A),
-                                    inactiveTrackColor = Color(0xFF2B1411)
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "${(nightBrightness * 100).roundToInt()}%",
-                                color = Color(0xFFB83B2A),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp
-                            )
-                        }
                     } else {
-                        Spacer(modifier = Modifier.height(4.dp))
+
+                        val sliderAlpha by animateFloatAsState(
+                            targetValue = if (activeNightMode && showBrightnessSlider) 0.75f else 0f,
+                            animationSpec = tween(durationMillis = if (showBrightnessSlider) 250 else 600),
+                            label = "sliderAlpha"
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (sliderAlpha > 0f) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.65f)
+                                        .alpha(0.75f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.BrightnessLow,
+                                        contentDescription = "Night brightness",
+                                        tint = Color(0xFFB83B2A)
+                                    )
+                                    Slider(
+                                        value = nightBrightness,
+                                        onValueChange = { newValue ->
+                                            AlarmPreferences.setNightBrightness(context, newValue)
+                                        },
+                                        valueRange = 0.02f..0.35f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = Color(0xFFB83B2A),
+                                            activeTrackColor = Color(0xFFB83B2A),
+                                            inactiveTrackColor = Color(0xFF2B1411)
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "${(nightBrightness * 100).roundToInt()}%",
+                                        color = Color(0xFFB83B2A),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             } else {
