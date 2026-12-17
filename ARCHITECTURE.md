@@ -3,12 +3,12 @@
 An Android retro split-flap alarm clock built with **Jetpack Compose**, **Kotlin Coroutines / StateFlow**, and native Android alarm APIs (AlarmManager, BroadcastReceiver, and ForegroundService).
 ---
 
-High-Level Data & Lifecycle Flow
+# High-Level Data & Lifecycle Flow
 
 ![Ascii. MainActivity (Compose UI), AlarmPreferences (SharedPreferences + StateFlow), AlarmScheduler, OS AlarmManager, AlarmReceiver.][image1]
 ---
 
-File-by-File Breakdown
+## File-by-File Breakdown
 
 1\. FlipCard.kt — 3D Split-Flap UI Component
 
