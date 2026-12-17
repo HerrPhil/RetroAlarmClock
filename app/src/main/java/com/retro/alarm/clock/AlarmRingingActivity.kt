@@ -57,10 +57,12 @@ class AlarmRingingActivity : ComponentActivity() {
         setContent {
             AlarmRingingScreen(
                 onSnooze = {
+                    // service knows the active alarm ID - no need to pass here
                     sendServiceAction(AlarmRingingService.ACTION_SNOOZE)
                     finish()
                 },
                 onDismiss = {
+                    // service knows the active alarm ID - no need to pass here
                     sendServiceAction(AlarmRingingService.ACTION_DISMISS)
                     finish()
                 }
