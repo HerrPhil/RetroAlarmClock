@@ -460,8 +460,11 @@ fun RetroFlipClockAlarmApp() {
                         })
                     } else {
 
-                        // Fixed-height slot prevents the flip clock
-                        // from jumping when the slider fades out.
+                        val sliderAlpha by animateFloatAsState(
+                            targetValue = if (activeNightMode && showBrightnessSlider) 0.75f else 0f,
+                            animationSpec = tween(durationMillis = if (showBrightnessSlider) 250 else 600),
+                            label = "sliderAlpha"
+                        )
 
                         Box(
                             modifier = Modifier
@@ -469,12 +472,7 @@ fun RetroFlipClockAlarmApp() {
                                 .height(52.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            // package is necessary to avoid calling ColumnScope.AnimatedVisibility!
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = activeNightMode && showBrightnessSlider,
-                                enter = fadeIn(animationSpec = tween(250)),
-                                exit = fadeOut(animationSpec = tween(600))
-                            ) {
+                            if (sliderAlpha > 0f) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth(0.65f)
