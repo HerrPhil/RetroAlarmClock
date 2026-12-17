@@ -52,8 +52,9 @@ object AlarmScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         listOf(alarmId, -alarmId).forEach { requestCode ->
 
-            // TODO add comments about how Android uses BroadcastReceiver class + requestCode
-            //  to identify a scheduled alarm to cancel.
+            // Android uses BroadcastReceiver class + requestCode
+            // to identify a scheduled alarm to cancel.
+            // On cancel alarm, does not actually run AlarmReceiver!
             val intent = Intent(context, AlarmReceiver::class.java).apply {
                 putExtra(EXTRA_ALARM_ID, alarmId)
             }
