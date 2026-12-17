@@ -9,12 +9,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class AlarmState(
-    val hour: Int = 7,
-    val minute: Int = 0,
-    val isEnabled: Boolean = false
-)
-
 data class AlarmItem(
     val id: Int,
     val hour: Int,
