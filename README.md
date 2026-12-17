@@ -1,4 +1,4 @@
-Part 1: End-to-End Alarm Lifecycle Flow
+# Part 1: End-to-End Alarm Lifecycle Flow
 
 To make an alarm clock reliable on modern Android (Android 13–16), the app separates **UI state**, **OS scheduling**, and **background audio/wake execution** across four distinct stages:
 
@@ -30,7 +30,7 @@ To make an alarm clock reliable on modern Android (Android 13–16), the app sep
 
 ---
 
-Part 2: Deep Dive into UI & UX Engineering Decisions
+# Part 2: Deep Dive into UI & UX Engineering Decisions
 
 **1\. 3D Split-Flap Geometry & Mechanical Sound (FlipCard.kt)**
 
